@@ -1,0 +1,83 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "neoscanner"
+version = "0.1.0"
+description = "Modern desktop 3D scanning application by NeoGuild Technologies"
+readme = "README.md"
+license = { text = "Proprietary - NeoGuild Technologies" }
+requires-python = ">=3.10,<3.13"
+authors = [
+    { name = "NeoGuild Technologies" }
+]
+keywords = ["3d-scanning", "photogrammetry", "point-cloud", "depth-camera", "oak-d", "reconstruction"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: X11 Applications :: Qt",
+    "Intended Audience :: End Users/Desktop",
+    "License :: Other/Proprietary License",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Multimedia :: Graphics :: 3D Modeling",
+    "Topic :: Scientific/Engineering :: Visualization",
+]
+
+dependencies = [
+    "PySide6>=6.6.0",
+    "numpy>=1.24.0",
+    "open3d>=0.18.0",
+    "opencv-python>=4.8.0",
+    "scipy>=1.11.0",
+    "trimesh>=4.0.0",
+    "pydantic>=2.5.0",
+    "loguru>=0.7.0",
+    "platformdirs>=4.0.0",
+]
+
+[project.optional-dependencies]
+oak = [
+    "depthai>=2.24.0",
+]
+dev = [
+    "pytest>=7.4.0",
+    "pytest-qt>=4.2.0",
+    "pytest-cov>=4.1.0",
+    "black>=23.12.0",
+    "ruff>=0.1.8",
+    "mypy>=1.7.0",
+    "pre-commit>=3.6.0",
+]
+
+[project.scripts]
+neoscanner = "app.main:main"
+
+[project.urls]
+Homepage = "https://github.com/neoguild/neoscanner"
+Repository = "https://github.com/neoguild/neoscanner"
+Documentation = "https://github.com/neoguild/neoscanner/docs"
+
+[tool.hatch.build.targets.wheel]
+packages = ["app", "core", "models"]
+
+[tool.black]
+line-length = 100
+target-version = ["py310", "py311", "py312"]
+
+[tool.ruff]
+line-length = 100
+select = ["E", "F", "W", "I", "UP", "B", "C4", "SIM"]
+ignore = ["E501"]
+
+[tool.mypy]
+python_version = "3.10"
+warn_return_any = true
+warn_unused_configs = true
+disallow_untyped_defs = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-v --cov=app --cov=core --cov=models"

@@ -1,0 +1,5 @@
+module screens
+LaunchScreen 1.0 LaunchScreen.qml
+WorkspaceScreen 1.0 WorkspaceScreen.qml
+ReviewScreen 1.0 ReviewScreen.qml
+SettingsScreen 1.0 SettingsScreen.qml
