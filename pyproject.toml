@@ -40,7 +40,14 @@ dependencies = [
 
 [project.optional-dependencies]
 oak = [
-    "depthai>=2.24.0",
+    "depthai>=2.24.0,<3.0.0",
+]
+tracking = [
+    "spectacularAI[full]>=1.38.0",
+]
+full = [
+    "depthai>=2.24.0,<3.0.0",
+    "spectacularAI[full]>=1.38.0",
 ]
 dev = [
     "pytest>=7.4.0",

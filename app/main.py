@@ -17,6 +17,8 @@ from app.controllers import (
     CaptureController,
     ProjectController,
     ReconstructionController,
+    ScanningController,
+    ExportController,
 )
 from app.video_provider import VideoFrameController
 
@@ -69,15 +71,31 @@ def main() -> int:
     project_controller = ProjectController()
     capture_controller = CaptureController()
     reconstruction_controller = ReconstructionController(project_controller)
+    scanning_controller = ScanningController()
+    export_controller = ExportController()
     video_controller = VideoFrameController()
     
     # Connect capture controller frames to video controller
     capture_controller.frameReady.connect(video_controller.onRgbFrame)
     capture_controller.depthFrameReady.connect(video_controller.onDepthFrame)
     
+    # Connect scanning controller to export controller
+    def on_scan_stopped():
+        """Transfer mesh/point cloud to export controller when scan stops."""
+        mesh = scanning_controller.getMesh()
+        pcd = scanning_controller.getPointCloud()
+        if mesh is not None:
+            export_controller.setMesh(mesh)
+        if pcd is not None:
+            export_controller.setPointCloud(pcd)
+    
+    scanning_controller.scanStopped.connect(on_scan_stopped)
+    
     # Ensure cleanup on app quit
     app.aboutToQuit.connect(capture_controller.stopCapture)
     app.aboutToQuit.connect(capture_controller.closeSource)
+    app.aboutToQuit.connect(scanning_controller.cleanup)
+    app.aboutToQuit.connect(export_controller.cleanup)
     
     # Register image providers for video display
     engine.addImageProvider("video", video_controller.rgb_provider)
@@ -89,6 +107,8 @@ def main() -> int:
     context.setContextProperty("ProjectController", project_controller)
     context.setContextProperty("CaptureController", capture_controller)
     context.setContextProperty("ReconstructionController", reconstruction_controller)
+    context.setContextProperty("ScanningController", scanning_controller)
+    context.setContextProperty("ExportController", export_controller)
     context.setContextProperty("VideoController", video_controller)
     
     # Add QML import paths

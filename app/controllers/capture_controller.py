@@ -149,6 +149,15 @@ class CaptureController(QObject):
         """Whether active source provides depth."""
         return self._active_source is not None and self._active_source.has_depth
     
+    @Property(str, notify=activeSourceChanged)
+    def oakDeviceId(self) -> str:
+        """OAK device ID if active source is OAK-D, empty otherwise."""
+        if self._active_source_info:
+            source_type = self._active_source_info.source_type.value
+            if source_type in ("oak_rgb", "oak_rgbd"):
+                return self._active_source_info.device_id or ""
+        return ""
+    
     @Property(bool, notify=capturingChanged)
     def capturing(self) -> bool:
         """Whether actively capturing frames."""
