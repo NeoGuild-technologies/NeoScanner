@@ -28,65 +28,24 @@ Item {
                 Text {
                     text: "Projects"
                     font.pixelSize: NeoTheme.fontSizeTitle
-                    font.weight: Font.SemiBold
+                    font.weight: NeoTheme.fontWeightSemiBold
                     color: NeoTheme.textPrimary
                 }
                 Text {
-                    text: ProjectController.projects.length + " projects"
+                    text: (ProjectController.projects ? ProjectController.projects.length : 0) + " projects"
                     font.pixelSize: NeoTheme.fontSizeBody
                     color: NeoTheme.textMuted
                 }
             }
             
-            // Search (placeholder)
-            Rectangle {
-                width: 240
-                height: 40
-                radius: NeoTheme.radiusMedium
-                color: NeoTheme.surface0
-                border.width: 1
-                border.color: NeoTheme.borderSubtle
-                
-                RowLayout {
-                    anchors.fill: parent
-                    anchors.leftMargin: NeoTheme.spacing12
-                    anchors.rightMargin: NeoTheme.spacing12
-                    spacing: NeoTheme.spacing8
-                    
-                    Text {
-                        text: "Search projects..."
-                        font.pixelSize: NeoTheme.fontSizeBody
-                        color: NeoTheme.textMuted
-                    }
-                }
+            SearchInput {
+                placeholderText: "Search projects..."
             }
             
-            // New Project Button
-            Rectangle {
-                width: 140
-                height: 40
-                radius: NeoTheme.radiusMedium
-                
-                gradient: Gradient {
-                    orientation: Gradient.Horizontal
-                    GradientStop { position: 0.0; color: NeoTheme.accentCyan }
-                    GradientStop { position: 0.5; color: NeoTheme.accentBlue }
-                    GradientStop { position: 1.0; color: NeoTheme.accentViolet }
-                }
-                
-                Text {
-                    anchors.centerIn: parent
-                    text: "+ New Project"
-                    font.pixelSize: NeoTheme.fontSizeBody
-                    font.weight: Font.Medium
-                    color: NeoTheme.background0
-                }
-                
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: newProjectDialog.open()
-                }
+            PrimaryButton {
+                text: "New Project"
+                iconName: "plus"
+                onClicked: newProjectDialog.open()
             }
         }
         
@@ -106,12 +65,29 @@ Item {
                     model: ProjectController.projects
                     
                     delegate: Rectangle {
+                        id: card
                         Layout.fillWidth: true
-                        Layout.preferredHeight: 160
+                        Layout.preferredHeight: 180
                         radius: NeoTheme.radiusLarge
-                        color: NeoTheme.surface0
+                        color: NeoTheme.withAlpha(NeoTheme.surface0, 0.75)
                         border.width: 1
                         border.color: mouseArea.containsMouse ? NeoTheme.borderMedium : NeoTheme.borderSubtle
+                        
+                        // Note: DropShadow effect removed for Qt6 compatibility
+                        
+                        // Inner glow for hover (simplified - no glow effect)
+                        Rectangle {
+                            anchors.fill: parent
+                            radius: parent.radius
+                            color: "transparent"
+                            border.color: NeoTheme.accentCyan
+                            border.width: 1
+                            opacity: mouseArea.containsMouse ? 0.4 : 0
+                            
+                            Behavior on opacity {
+                                NumberAnimation { duration: NeoTheme.durationNormal }
+                            }
+                        }
                         
                         ColumnLayout {
                             anchors.fill: parent
@@ -123,7 +99,7 @@ Item {
                                 Layout.fillWidth: true
                                 text: modelData.name || "Untitled"
                                 font.pixelSize: NeoTheme.fontSizeSection
-                                font.weight: Font.Medium
+                                font.weight: NeoTheme.fontWeightMedium
                                 color: NeoTheme.textPrimary
                                 elide: Text.ElideRight
                             }
@@ -183,7 +159,7 @@ Item {
                     Layout.columnSpan: 3
                     Layout.fillWidth: true
                     Layout.preferredHeight: 200
-                    visible: ProjectController.projects.length === 0
+                    visible: ProjectController.projects && ProjectController.projects.length === 0
                     
                     Column {
                         anchors.centerIn: parent
@@ -240,8 +216,8 @@ Item {
                 background: Rectangle {
                     color: NeoTheme.surface0
                     radius: NeoTheme.radiusMedium
-                    border.width: projectNameInput.focus ? 2 : 1
-                    border.color: projectNameInput.focus ? NeoTheme.accentCyan : NeoTheme.borderSubtle
+                    border.width: projectNameInput.activeFocus ? 2 : 1
+                    border.color: projectNameInput.activeFocus ? NeoTheme.accentCyan : NeoTheme.borderSubtle
                 }
                 
                 color: NeoTheme.textPrimary
@@ -262,8 +238,8 @@ Item {
                 background: Rectangle {
                     color: NeoTheme.surface0
                     radius: NeoTheme.radiusMedium
-                    border.width: projectDescInput.focus ? 2 : 1
-                    border.color: projectDescInput.focus ? NeoTheme.accentCyan : NeoTheme.borderSubtle
+                    border.width: projectDescInput.activeFocus ? 2 : 1
+                    border.color: projectDescInput.activeFocus ? NeoTheme.accentCyan : NeoTheme.borderSubtle
                 }
                 
                 color: NeoTheme.textPrimary
@@ -294,28 +270,15 @@ Item {
                 }
             }
             
-            Button {
+            PrimaryButton {
                 text: "Create"
+                width: 100
                 enabled: projectNameInput.text.length > 0
                 onClicked: {
                     ProjectController.createProject(projectNameInput.text, projectDescInput.text)
                     projectNameInput.text = ""
                     projectDescInput.text = ""
                     newProjectDialog.close()
-                }
-                
-                background: Rectangle {
-                    color: parent.enabled ? NeoTheme.accentBlue : NeoTheme.surface0
-                    radius: NeoTheme.radiusMedium
-                    implicitWidth: 100
-                    implicitHeight: 36
-                }
-                contentItem: Text {
-                    text: parent.text
-                    font.pixelSize: NeoTheme.fontSizeBody
-                    font.weight: Font.Medium
-                    color: parent.enabled ? NeoTheme.background0 : NeoTheme.textDisabled
-                    horizontalAlignment: Text.AlignHCenter
                 }
             }
         }

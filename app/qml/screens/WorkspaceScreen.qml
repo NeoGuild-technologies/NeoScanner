@@ -34,19 +34,14 @@ Item {
         if (!ProjectController.hasOpenProject) {
             // Create a quick project with timestamp
             let timestamp = new Date().toISOString().slice(0, 19).replace(/[T:]/g, "-")
-            console.log("Auto-creating project: Quick Scan " + timestamp)
             ProjectController.createProject("Quick Scan " + timestamp, "Auto-created for quick capture")
-            // createProject auto-opens the project and triggers session creation below
         }
         
         if (ProjectController.hasOpenProject && !ProjectController.hasActiveSession) {
-            // Check if there are existing sessions to open
             let sessions = ProjectController.sessions
             if (sessions && sessions.length > 0) {
-                console.log("Auto-opening existing session: " + sessions[0].name)
                 ProjectController.openSession(sessions[0].id)
             } else {
-                console.log("Auto-creating session for project")
                 let timestamp = new Date().toISOString().slice(0, 19).replace(/[T:]/g, "-")
                 ProjectController.createSession("Scan " + timestamp, "")
             }
@@ -61,11 +56,7 @@ Item {
     // Start function for scanning (uses ScanningController with OAK-D device)
     function startScanning() {
         let outputDir = ProjectController.getCurrentSessionRawPath()
-        console.log("Starting 3D scan with output: " + outputDir)
-        
-        // Use saved device ID (captured before closing source)
         let deviceId = savedOakDeviceId || ""
-        console.log("  Using OAK-D device: " + deviceId)
         
         // Configure and start the scan
         ScanningController.startScanWithConfig({
@@ -82,10 +73,9 @@ Item {
     // Timer to delay scan start after closing capture source
     Timer {
         id: scanStartTimer
-        interval: 500  // 500ms delay to let device fully release
+        interval: 500
         repeat: false
         onTriggered: {
-            console.log("  Device released, starting scan now...")
             if (ProjectController.hasActiveSession) {
                 startScanning()
             } else {
@@ -101,7 +91,6 @@ Item {
         function onSessionOpened(sessionName) {
             if (pendingScanStart) {
                 pendingScanStart = false
-                console.log("Session ready, starting 3D scan: " + sessionName)
                 startScanning()
             }
         }
@@ -111,10 +100,8 @@ Item {
     Connections {
         target: ScanningController
         function onScanStopped() {
-            console.log("Scan stopped - mesh ready: " + ScanningController.hasMesh)
             if (ScanningController.hasMesh) {
-                console.log("Mesh has " + ScanningController.meshVertexCount + " vertices, " + 
-                           ScanningController.meshTriangleCount + " triangles")
+                scanCompleteTimer.start()
             }
         }
         function onErrorOccurred(error) {
@@ -122,16 +109,25 @@ Item {
         }
     }
     
-    // Auto-open or create session when entering workspace if project is open but no session
+    // Delay navigation slightly to let UI update
+    Timer {
+        id: scanCompleteTimer
+        interval: 500
+        repeat: false
+        onTriggered: {
+            if (ExportController.hasMesh) {
+                AppController.navigateTo("review")
+            }
+        }
+    }
+    
+    // Auto-open or create session when entering workspace
     Component.onCompleted: {
         if (ProjectController.hasOpenProject && !ProjectController.hasActiveSession) {
-            // Check if there are existing sessions to open
             let sessions = ProjectController.sessions
             if (sessions && sessions.length > 0) {
-                console.log("Auto-opening existing session: " + sessions[0].name)
                 ProjectController.openSession(sessions[0].id)
             } else {
-                console.log("Auto-creating session for project")
                 let timestamp = new Date().toISOString().slice(0, 19).replace(/[T:]/g, "-")
                 ProjectController.createSession("Scan " + timestamp, "")
             }
@@ -254,11 +250,11 @@ Item {
                     height: 32
                     radius: NeoTheme.radiusMedium
                     color: NeoTheme.surface0
-                    visible: CaptureController.capturing
+                    visible: CaptureController.capturing || isScanning
                     
                     Text {
                         anchors.centerIn: parent
-                        text: CaptureController.fps.toFixed(0) + " FPS"
+                        text: (isScanning ? ScanningController.frameRate : CaptureController.fps).toFixed(0) + " FPS"
                         font.pixelSize: NeoTheme.fontSizeMicro
                         font.family: "monospace"
                         color: NeoTheme.textSecondary
@@ -283,7 +279,7 @@ Item {
                     Column {
                         anchors.centerIn: parent
                         spacing: NeoTheme.spacing16
-                        visible: !CaptureController.hasActiveSource
+                        visible: !CaptureController.hasActiveSource && !isScanning
                         
                         Rectangle {
                             anchors.horizontalCenter: parent.horizontalCenter
@@ -336,7 +332,6 @@ Item {
                                 anchors.fill: parent
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: {
-                                    // Create a new session with timestamp name
                                     let timestamp = new Date().toISOString().slice(0, 19).replace(/[T:]/g, "-")
                                     ProjectController.createSession("Session " + timestamp, "")
                                 }
@@ -348,7 +343,7 @@ Item {
                     Column {
                         anchors.centerIn: parent
                         spacing: NeoTheme.spacing16
-                        visible: CaptureController.hasActiveSource && !CaptureController.capturing
+                        visible: CaptureController.hasActiveSource && !CaptureController.capturing && !isScanning
                         
                         Text {
                             anchors.horizontalCenter: parent.horizontalCenter
@@ -385,11 +380,11 @@ Item {
                         }
                     }
                     
-                    // Live video preview
+                    // Live video preview (visible during capture OR scanning)
                     Rectangle {
                         anchors.fill: parent
                         color: "#1a1a2e"
-                        visible: CaptureController.capturing
+                        visible: CaptureController.capturing || isScanning
                         
                         // RGB Video Feed
                         Image {
@@ -398,7 +393,6 @@ Item {
                             fillMode: Image.PreserveAspectFit
                             visible: viewModeIndex === 0
                             cache: false
-                            // Reload image when frame counter changes
                             source: "image://video/frame?" + VideoController.frameCounter
                         }
                         
@@ -412,13 +406,97 @@ Item {
                             source: "image://depth/frame?" + VideoController.frameCounter
                         }
                         
-                        // Keyframes view placeholder
-                        Text {
-                            anchors.centerIn: parent
+                        // Keyframes grid view
+                        Item {
+                            anchors.fill: parent
                             visible: viewModeIndex === 2
-                            text: "Keyframes: " + ReconstructionController.keyframeCount
-                            font.pixelSize: NeoTheme.fontSizeTitle
-                            color: NeoTheme.textMuted
+                            
+                            Column {
+                                anchors.centerIn: parent
+                                spacing: NeoTheme.spacing8
+                                visible: keyframeCount === 0
+                                
+                                Text {
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    text: "No keyframes yet"
+                                    font.pixelSize: NeoTheme.fontSizeSection
+                                    color: NeoTheme.textMuted
+                                }
+                                Text {
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    text: isScanning ? "Keyframes will appear as tracking progresses" : "Start a scan to capture keyframes"
+                                    font.pixelSize: NeoTheme.fontSizeBodySmall
+                                    color: NeoTheme.textDisabled
+                                }
+                            }
+                            
+                            GridView {
+                                anchors.fill: parent
+                                anchors.margins: NeoTheme.spacing16
+                                visible: keyframeCount > 0
+                                cellWidth: 120
+                                cellHeight: 100
+                                clip: true
+                                
+                                model: keyframeCount
+                                
+                                delegate: Rectangle {
+                                    width: 112
+                                    height: 92
+                                    radius: NeoTheme.radiusSmall
+                                    color: NeoTheme.surface1
+                                    border.width: 1
+                                    border.color: NeoTheme.borderSubtle
+                                    
+                                    Column {
+                                        anchors.centerIn: parent
+                                        spacing: 4
+                                        
+                                        Rectangle {
+                                            anchors.horizontalCenter: parent.horizontalCenter
+                                            width: 48
+                                            height: 36
+                                            radius: NeoTheme.radiusSmall
+                                            color: NeoTheme.accentBlue
+                                            opacity: 0.3
+                                            
+                                            Text {
+                                                anchors.centerIn: parent
+                                                text: "KF"
+                                                font.pixelSize: NeoTheme.fontSizeMicro
+                                                font.weight: Font.Bold
+                                                color: NeoTheme.accentCyan
+                                            }
+                                        }
+                                        
+                                        Text {
+                                            anchors.horizontalCenter: parent.horizontalCenter
+                                            text: "Frame " + (index + 1)
+                                            font.pixelSize: NeoTheme.fontSizeMicro
+                                            color: NeoTheme.textSecondary
+                                        }
+                                    }
+                                }
+                            }
+                            
+                            Rectangle {
+                                anchors.top: parent.top
+                                anchors.right: parent.right
+                                anchors.margins: NeoTheme.spacing12
+                                width: countText.width + NeoTheme.spacing16
+                                height: 28
+                                radius: NeoTheme.radiusSmall
+                                color: Qt.rgba(0, 0, 0, 0.6)
+                                visible: keyframeCount > 0
+                                
+                                Text {
+                                    id: countText
+                                    anchors.centerIn: parent
+                                    text: keyframeCount + " keyframes"
+                                    font.pixelSize: NeoTheme.fontSizeMicro
+                                    color: NeoTheme.textSecondary
+                                }
+                            }
                         }
                         
                         // Capture/Scan indicator overlay
@@ -430,6 +508,7 @@ Item {
                             height: 32
                             radius: NeoTheme.radiusMedium
                             color: isScanning ? NeoTheme.statusError : NeoTheme.surface1
+                            visible: viewModeIndex !== 2
                             
                             Row {
                                 anchors.centerIn: parent
@@ -483,7 +562,7 @@ Item {
                             height: 36
                             radius: NeoTheme.radiusMedium
                             color: NeoTheme.surface1
-                            visible: CaptureController.capturing
+                            visible: CaptureController.capturing && !isScanning
                             
                             Text {
                                 anchors.centerIn: parent
@@ -495,9 +574,7 @@ Item {
                             MouseArea {
                                 anchors.fill: parent
                                 cursorShape: Qt.PointingHandCursor
-                                onClicked: {
-                                    CaptureController.stopCapture()
-                                }
+                                onClicked: CaptureController.stopCapture()
                             }
                         }
                         
@@ -513,14 +590,11 @@ Item {
                             visible: isScanning || keyframeCount > 0
                         }
                         
-                        // Start/Stop Scan button (uses ScanningController for 3D scanning)
+                        // Start/Stop Scan button
                         Rectangle {
                             width: 160
                             height: 36
                             radius: NeoTheme.radiusMedium
-                            // Enable when not currently scanning (scan manages its own OAK-D pipeline)
-                            enabled: !isScanning || isScanning  // Always enabled when visible
-                            opacity: enabled ? 1.0 : 0.5
                             
                             gradient: Gradient {
                                 orientation: Gradient.Horizontal
@@ -541,31 +615,16 @@ Item {
                                 anchors.fill: parent
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: {
-                                    console.log("=== Scan button clicked ===")
-                                    console.log("  isScanning=" + isScanning)
-                                    console.log("  hasSession=" + ProjectController.hasActiveSession)
-                                    
                                     if (isScanning) {
-                                        // Stop the scan - this extracts mesh from TSDF
-                                        console.log("  Stopping scan...")
                                         ScanningController.stopScan()
                                     } else {
-                                        // Save the OAK device ID before closing the source
                                         savedOakDeviceId = CaptureController.oakDeviceId
-                                        console.log("  Saved OAK device ID: " + savedOakDeviceId)
-                                        
-                                        // First CLOSE the CaptureController source to fully release OAK-D device
-                                        // (ScanningController uses its own Spectacular AI pipeline)
                                         if (CaptureController.capturing) {
                                             CaptureController.stopCapture()
                                         }
                                         if (CaptureController.hasActiveSource) {
-                                            console.log("  Closing capture source to release OAK-D...")
                                             CaptureController.closeSource()
                                         }
-                                        
-                                        // Use timer to give device time to fully release before starting scan
-                                        console.log("  Waiting for device to release...")
                                         scanStartTimer.start()
                                     }
                                 }
@@ -693,14 +752,21 @@ Item {
                             { label: "Frames", value: frameCount.toString() },
                             { label: "FPS", value: ScanningController.frameRate.toFixed(0) },
                             { label: "Keyframes", value: keyframeCount.toString() },
-                            { label: "Points", value: (pointCount / 1000).toFixed(1) + "K" },
-                            { label: "Tracking", value: ScanningController.trackingStatus },
-                            { label: "Status", value: "Scanning" }
+                            { label: "Points", value: pointCount > 1000000 
+                                ? (pointCount / 1000000).toFixed(1) + "M" 
+                                : (pointCount / 1000).toFixed(1) + "K" },
+                            { label: "Tracking", value: ScanningController.trackingStatus === "tracking" ? "OK" : "LOST", 
+                              color: ScanningController.trackingStatus === "tracking" ? NeoTheme.statusSuccess : NeoTheme.statusError },
+                            { label: "TSDF", value: ScanningController.meshVertexCount > 0 
+                                ? (ScanningController.meshVertexCount / 1000).toFixed(0) + "K verts" 
+                                : "Building..." }
                         ] : [
                             { label: "Frames", value: frameCount.toString() },
                             { label: "FPS", value: CaptureController.capturing ? CaptureController.fps.toFixed(0) : "-" },
-                            { label: "Keyframes", value: keyframeCount.toString() },
-                            { label: "Status", value: CaptureController.capturing ? "Live" : "Ready" }
+                            { label: "Source", value: CaptureController.hasActiveSource && CaptureController.sourceName
+                                ? CaptureController.sourceName.split(" ")[0] : "None" },
+                            { label: "Status", value: CaptureController.capturing ? "Live" : "Ready",
+                              color: CaptureController.capturing ? NeoTheme.statusSuccess : NeoTheme.textMuted }
                         ]
                         
                         delegate: Rectangle {
@@ -718,7 +784,7 @@ Item {
                                     text: modelData.value
                                     font.pixelSize: NeoTheme.fontSizeSection
                                     font.weight: Font.Medium
-                                    color: NeoTheme.textPrimary
+                                    color: modelData.color || NeoTheme.textPrimary
                                 }
                                 Text {
                                     anchors.horizontalCenter: parent.horizontalCenter
@@ -781,7 +847,6 @@ Item {
         
         function onReconstructionFinished(result) {
             if (result.success) {
-                console.log("Reconstruction complete!")
                 AppController.navigateTo("review")
             }
         }

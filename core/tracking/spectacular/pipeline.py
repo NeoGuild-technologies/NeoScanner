@@ -177,6 +177,9 @@ class SpectacularPipeline(TrackingProvider):
             # Start VIO session with device
             self._session = self._pipeline.startSession(self._device)
             
+            # Try to get camera intrinsics from device calibration
+            self._extract_intrinsics_from_device()
+            
             self._running = True
             self._frame_index = 0
             
@@ -376,16 +379,26 @@ class SpectacularPipeline(TrackingProvider):
                 logger.debug(f"Could not get frame image: {e}")
         
         # Get depth if available
-        if self._use_depth and hasattr(vio_output, 'getDepthFrame'):
-            try:
-                depth_data = vio_output.getDepthFrame()
-                if depth_data is not None:
-                    depth_frame = np.array(depth_data.toImage()).astype(np.float32)
-                    # Convert from mm to meters if needed
-                    if depth_frame.max() > 100:  # Likely in mm
-                        depth_frame = depth_frame / 1000.0
-            except Exception as e:
-                logger.debug(f"Could not get depth frame: {e}")
+        if self._use_depth:
+            has_get_depth = hasattr(vio_output, 'getDepthFrame')
+            if has_get_depth:
+                try:
+                    depth_data = vio_output.getDepthFrame()
+                    if depth_data is not None:
+                        depth_frame = np.array(depth_data.toImage()).astype(np.float32)
+                        # Convert from mm to meters if needed
+                        if depth_frame.max() > 100:  # Likely in mm
+                            depth_frame = depth_frame / 1000.0
+                        if self._frame_index % 30 == 0:  # Log every 30th frame
+                            logger.debug(f"Got depth frame: shape={depth_frame.shape}, range=[{depth_frame.min():.2f}, {depth_frame.max():.2f}]m")
+                    else:
+                        if self._frame_index % 30 == 0:
+                            logger.debug("getDepthFrame() returned None")
+                except Exception as e:
+                    logger.debug(f"Could not get depth frame: {e}")
+            else:
+                if self._frame_index == 0:
+                    logger.warning("VIO output has no getDepthFrame method - depth won't be available for TSDF")
         
         # If we have RGB, create TrackedFrame
         if rgb_frame is not None:
@@ -680,6 +693,72 @@ class SpectacularPipeline(TrackingProvider):
     # -------------------------------------------------------------------------
     # Configuration
     # -------------------------------------------------------------------------
+    
+    def _extract_intrinsics_from_device(self) -> None:
+        """
+        Extract camera intrinsics from OAK device calibration.
+        
+        The Spectacular AI SDK uses the device's calibration internally,
+        but we need it for TSDF integration. This extracts the RGB camera
+        intrinsics from the device.
+        """
+        try:
+            if self._device is None:
+                return
+            
+            calibration = self._device.readCalibration()
+            
+            # Get RGB camera intrinsics (1920x1080 is typical OAK-D RGB resolution)
+            # We'll use 640x480 as that's typically what Spectacular outputs
+            # Try to get intrinsics for a reasonable resolution
+            try:
+                # First try the color camera socket
+                intrinsics_matrix = calibration.getCameraIntrinsics(
+                    dai.CameraBoardSocket.CAM_A,  # RGB camera
+                    resizeWidth=640,
+                    resizeHeight=480
+                )
+            except Exception:
+                try:
+                    # Fallback to RGB socket
+                    intrinsics_matrix = calibration.getCameraIntrinsics(
+                        dai.CameraBoardSocket.RGB,
+                        resizeWidth=640,
+                        resizeHeight=480
+                    )
+                except Exception:
+                    logger.warning("Could not get RGB intrinsics from device calibration")
+                    return
+            
+            # intrinsics_matrix is [[fx, 0, cx], [0, fy, cy], [0, 0, 1]]
+            fx = intrinsics_matrix[0][0]
+            fy = intrinsics_matrix[1][1]
+            cx = intrinsics_matrix[0][2]
+            cy = intrinsics_matrix[1][2]
+            
+            self._intrinsics = CameraIntrinsics(
+                fx=fx,
+                fy=fy,
+                cx=cx,
+                cy=cy,
+                width=640,
+                height=480,
+            )
+            
+            logger.info(f"Extracted intrinsics from OAK-D: fx={fx:.1f}, fy={fy:.1f}, cx={cx:.1f}, cy={cy:.1f}")
+            
+        except Exception as e:
+            logger.warning(f"Could not extract intrinsics from device: {e}")
+            # Set reasonable defaults for OAK-D RGB camera at 640x480
+            self._intrinsics = CameraIntrinsics(
+                fx=410.0,  # Typical OAK-D RGB at 640x480
+                fy=410.0,
+                cx=320.0,
+                cy=240.0,
+                width=640,
+                height=480,
+            )
+            logger.info("Using default OAK-D intrinsics")
     
     def set_intrinsics(self, intrinsics: CameraIntrinsics) -> None:
         """

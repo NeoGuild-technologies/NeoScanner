@@ -1,6 +1,7 @@
 import QtQuick 2.15
 import QtQuick.Controls 2.15
 import QtQuick.Layouts 1.15
+import NeoScanner 1.0
 
 import "../themes"
 import "../components"
@@ -15,7 +16,32 @@ Item {
     property int exportFormatIndex: 0
     property bool includeTexture: true
     property string currentMeshPath: ""
-    property var meshStats: ({})
+    
+    // Use ExportController for mesh stats
+    property var meshStats: ({
+        vertices: ExportController.meshVertexCount,
+        triangles: ExportController.meshTriangleCount,
+        has_vertex_colors: ExportController.meshHasColors,
+        is_watertight: false  // TODO: compute this
+    })
+    
+    // Update when export data changes
+    Connections {
+        target: ExportController
+        function onDataChanged() {
+            // Force update of meshStats binding
+            meshStats = {
+                vertices: ExportController.meshVertexCount,
+                triangles: ExportController.meshTriangleCount,
+                has_vertex_colors: ExportController.meshHasColors,
+                is_watertight: false
+            }
+            // If we have a mesh, set the path marker
+            if (ExportController.hasMesh) {
+                currentMeshPath = "mesh://export"  // Marker that mesh is loaded in memory
+            }
+        }
+    }
     
     ColumnLayout {
         anchors.fill: parent
@@ -152,52 +178,106 @@ Item {
                     }
                 }
                 
-                // 3D viewer placeholder when model loaded
-                Rectangle {
+                // 3D Mesh Viewer
+                MeshViewer {
+                    id: meshViewer
                     anchors.fill: parent
                     anchors.margins: 1
-                    radius: NeoTheme.radiusLarge
-                    color: "#1a1a2e"
                     visible: currentMeshPath !== ""
                     
-                    Text {
-                        anchors.centerIn: parent
-                        text: "[3D Model Viewer]\n" + (meshStats.vertices || 0) + " vertices\n" + (meshStats.triangles || 0) + " faces"
-                        font.pixelSize: NeoTheme.fontSizeSection
-                        color: NeoTheme.textMuted
-                        horizontalAlignment: Text.AlignHCenter
+                    // Load mesh when component is ready and we have a mesh
+                    Component.onCompleted: {
+                        if (ExportController.hasMesh) {
+                            loadFromExportController()
+                        }
                     }
                     
-                    // Viewer controls overlay
-                    Row {
+                    // Stats overlay
+                    Rectangle {
+                        anchors.top: parent.top
+                        anchors.left: parent.left
+                        anchors.margins: NeoTheme.spacing12
+                        width: statsColumn.width + NeoTheme.spacing16
+                        height: statsColumn.height + NeoTheme.spacing16
+                        color: Qt.rgba(0, 0, 0, 0.6)
+                        radius: NeoTheme.radiusSmall
+                        visible: meshViewer.hasMesh
+                        
+                        Column {
+                            id: statsColumn
+                            anchors.centerIn: parent
+                            spacing: 2
+                            Text {
+                                text: meshStats.vertices.toLocaleString() + " vertices"
+                                font.pixelSize: NeoTheme.fontSizeMicro
+                                color: NeoTheme.textSecondary
+                            }
+                            Text {
+                                text: meshStats.triangles.toLocaleString() + " triangles"
+                                font.pixelSize: NeoTheme.fontSizeMicro
+                                color: NeoTheme.textSecondary
+                            }
+                        }
+                    }
+                    
+                    // Controls hint overlay
+                    Rectangle {
                         anchors.bottom: parent.bottom
                         anchors.horizontalCenter: parent.horizontalCenter
-                        anchors.bottomMargin: NeoTheme.spacing16
-                        spacing: NeoTheme.spacing8
+                        anchors.bottomMargin: NeoTheme.spacing12
+                        width: controlsRow.width + NeoTheme.spacing16
+                        height: controlsRow.height + NeoTheme.spacing16
+                        color: Qt.rgba(0, 0, 0, 0.6)
+                        radius: NeoTheme.radiusSmall
+                        visible: meshViewer.hasMesh
                         
-                        Repeater {
-                            model: ["Rotate", "Pan", "Zoom", "Reset"]
+                        Row {
+                            id: controlsRow
+                            anchors.centerIn: parent
+                            spacing: NeoTheme.spacing16
                             
-                            delegate: Rectangle {
-                                width: 70
-                                height: 32
-                                radius: NeoTheme.radiusMedium
-                                color: NeoTheme.surface1
-                                opacity: 0.9
-                                
-                                Text {
-                                    anchors.centerIn: parent
-                                    text: modelData
-                                    font.pixelSize: NeoTheme.fontSizeMicro
-                                    color: NeoTheme.textSecondary
-                                }
-                                
-                                MouseArea {
-                                    anchors.fill: parent
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: console.log("Viewer: " + modelData)
-                                }
+                            Text {
+                                text: "Left drag: Rotate"
+                                font.pixelSize: NeoTheme.fontSizeMicro
+                                color: NeoTheme.textMuted
                             }
+                            Text {
+                                text: "Right drag: Pan"
+                                font.pixelSize: NeoTheme.fontSizeMicro
+                                color: NeoTheme.textMuted
+                            }
+                            Text {
+                                text: "Scroll: Zoom"
+                                font.pixelSize: NeoTheme.fontSizeMicro
+                                color: NeoTheme.textMuted
+                            }
+                        }
+                    }
+                    
+                    // Reset button
+                    Rectangle {
+                        anchors.top: parent.top
+                        anchors.right: parent.right
+                        anchors.margins: NeoTheme.spacing12
+                        width: 70
+                        height: 28
+                        radius: NeoTheme.radiusSmall
+                        color: resetMouse.containsMouse ? NeoTheme.surface1 : Qt.rgba(0, 0, 0, 0.6)
+                        visible: meshViewer.hasMesh
+                        
+                        Text {
+                            anchors.centerIn: parent
+                            text: "Reset View"
+                            font.pixelSize: NeoTheme.fontSizeMicro
+                            color: NeoTheme.textSecondary
+                        }
+                        
+                        MouseArea {
+                            id: resetMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: meshViewer.resetCamera()
                         }
                     }
                 }
@@ -528,8 +608,7 @@ Item {
                 onClicked: {
                     let formats = ["glb", "ply", "obj", "stl", "gltf"]
                     let format = formats[exportFormatIndex]
-                    let outputPath = currentMeshPath.replace(/\.[^/.]+$/, "." + format)
-                    ReconstructionController.exportModel(currentMeshPath, outputPath, false)
+                    quickExport(format)
                     exportDialog.close()
                 }
                 
@@ -556,28 +635,75 @@ Item {
     
     // Functions
     function applyTool(action) {
-        console.log("Applying tool: " + action)
-        // TODO: Call processing functions via controller
+        let success = false
+        switch (action) {
+            case "clean":
+                success = ExportController.cleanMesh()
+                break
+            case "smooth":
+                success = ExportController.smoothMesh(1)
+                break
+            case "simplify":
+                // Reduce to 50% of current triangles
+                let targetTris = Math.floor(ExportController.meshTriangleCount / 2)
+                success = ExportController.simplifyMesh(targetTris)
+                break
+            case "fill":
+                success = ExportController.fillHoles()
+                break
+        }
+        
+        if (success) {
+            // Reload mesh into viewer
+            meshViewer.loadFromExportController()
+            // Update stats
+            meshStats = {
+                vertices: ExportController.meshVertexCount,
+                triangles: ExportController.meshTriangleCount,
+                has_vertex_colors: ExportController.meshHasColors,
+                is_watertight: ExportController.isWatertight()
+            }
+        }
     }
     
     function quickExport(format) {
-        if (!currentMeshPath) return
-        let outputPath = currentMeshPath.replace(/\.[^/.]+$/, "." + format)
-        ReconstructionController.exportModel(currentMeshPath, outputPath, false)
+        if (!ExportController.hasMesh) {
+            return
+        }
+        // Generate output path based on session
+        let basePath = ""
+        if (ProjectController.currentSession) {
+            basePath = ProjectController.currentSession.outputDir + "/exported_mesh"
+        } else {
+            basePath = Qt.resolvedUrl("~/NeoScanner/exports/mesh").replace("file://", "")
+        }
+        let outputPath = basePath + "." + format
+        ExportController.exportMeshSimple(outputPath)
     }
     
-    // Load model when session has reconstruction
+    // Load model when screen loads
     Component.onCompleted: {
-        loadModelFromSession()
+        loadModelFromExportController()
     }
     
-    function loadModelFromSession() {
-        if (ProjectController.currentSession && ProjectController.currentSession.hasReconstruction) {
-            // Try to load mesh from session output
+    function loadModelFromExportController() {
+        // Check if ExportController already has mesh data (from recent scan)
+        if (ExportController.hasMesh) {
+            currentMeshPath = "mesh://export"
+            meshStats = {
+                vertices: ExportController.meshVertexCount,
+                triangles: ExportController.meshTriangleCount,
+                has_vertex_colors: ExportController.meshHasColors,
+                is_watertight: false
+            }
+            
+            // Load into 3D viewer
+            meshViewer.loadFromExportController()
+        } else if (ProjectController.currentSession && ProjectController.currentSession.hasReconstruction) {
+            // Fallback: Try to load mesh from session output
             let outputPath = ProjectController.get_current_session_output_path()
             if (outputPath) {
                 currentMeshPath = outputPath + "/mesh.ply"
-                // TODO: Load mesh stats
             }
         }
     }
@@ -586,7 +712,7 @@ Item {
         target: ProjectController
         
         function onCurrentSessionChanged() {
-            loadModelFromSession()
+            loadModelFromExportController()
         }
     }
     
@@ -594,11 +720,7 @@ Item {
         target: ReconstructionController
         
         function onExportFinished(result) {
-            if (result.success) {
-                console.log("Export complete: " + result.outputPath)
-            } else {
-                console.log("Export failed: " + result.errorMessage)
-            }
+            // Export completed - could show notification here
         }
     }
 }

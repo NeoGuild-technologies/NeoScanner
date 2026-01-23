@@ -288,6 +288,11 @@ class ScanningController(QObject):
         if not self._session:
             return
         
+        # Only stop if actually scanning or paused (avoid duplicate stop calls)
+        if not self._session.is_scanning and not self._session.is_paused:
+            logger.debug("Scan already stopped or stopping, ignoring duplicate stopScan call")
+            return
+        
         logger.info("Stopping scan")
         
         # Log stats before stopping
@@ -299,7 +304,7 @@ class ScanningController(QObject):
         if self._session.tsdf_enabled and hasattr(self._session, '_tsdf_engine') and self._session._tsdf_engine:
             tsdf_stats = self._session._tsdf_engine.stats
             logger.info(f"TSDF stats: {tsdf_stats.frames_integrated} frames integrated, "
-                        f"{tsdf_stats.points_in_volume} points in volume")
+                        f"{tsdf_stats.active_voxels} active voxels")
         
         self._stats_timer.stop()
         self._session.stop()

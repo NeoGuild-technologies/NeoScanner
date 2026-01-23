@@ -4,13 +4,20 @@ by NeoGuild Technologies
 """
 
 import sys
+import signal
+import gc
 from pathlib import Path
 
-from PySide6.QtCore import QUrl
+from PySide6.QtCore import QUrl, Qt
 from PySide6.QtGui import QGuiApplication, QIcon
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
 from loguru import logger
+
+from PySide6.QtQml import qmlRegisterType
+
+# Handle Ctrl+C gracefully
+signal.signal(signal.SIGINT, signal.SIG_DFL)
 
 from app.controllers import (
     AppController,
@@ -21,6 +28,7 @@ from app.controllers import (
     ExportController,
 )
 from app.video_provider import VideoFrameController
+from app.mesh_viewer import MeshViewerItem
 
 
 def configure_logging() -> None:
@@ -56,12 +64,15 @@ def main() -> int:
     app.setOrganizationDomain("neoguild.tech")
     
     # Set application icon
-    icon_path = Path(__file__).parent / "resources" / "icons" / "app-icon.svg"
+    icon_path = Path(__file__).parent / "resources" / "icons" / "app_icon.png"
     if icon_path.exists():
         app.setWindowIcon(QIcon(str(icon_path)))
     
     # Use Basic style (we customize via NeoTheme)
     QQuickStyle.setStyle("Basic")
+    
+    # Register custom QML types
+    qmlRegisterType(MeshViewerItem, "NeoScanner", 1, 0, "MeshViewer")
     
     # Create QML engine
     engine = QQmlApplicationEngine()
@@ -79,6 +90,9 @@ def main() -> int:
     capture_controller.frameReady.connect(video_controller.onRgbFrame)
     capture_controller.depthFrameReady.connect(video_controller.onDepthFrame)
     
+    # Connect scanning controller frames to video controller (for live preview during scan)
+    scanning_controller.frameReady.connect(video_controller.onRgbFrame)
+    
     # Connect scanning controller to export controller
     def on_scan_stopped():
         """Transfer mesh/point cloud to export controller when scan stops."""
@@ -92,10 +106,16 @@ def main() -> int:
     scanning_controller.scanStopped.connect(on_scan_stopped)
     
     # Ensure cleanup on app quit
-    app.aboutToQuit.connect(capture_controller.stopCapture)
-    app.aboutToQuit.connect(capture_controller.closeSource)
-    app.aboutToQuit.connect(scanning_controller.cleanup)
-    app.aboutToQuit.connect(export_controller.cleanup)
+    def cleanup_before_quit():
+        """Clean up resources before Qt destroys the scene graph."""
+        logger.debug("Application cleanup starting")
+        capture_controller.stopCapture()
+        capture_controller.closeSource()
+        scanning_controller.cleanup()
+        export_controller.cleanup()
+        logger.debug("Application cleanup complete")
+    
+    app.aboutToQuit.connect(cleanup_before_quit)
     
     # Register image providers for video display
     engine.addImageProvider("video", video_controller.rgb_provider)
@@ -126,7 +146,15 @@ def main() -> int:
     logger.info("NeoScanner UI loaded successfully")
     
     # Run event loop
-    return app.exec()
+    result = app.exec()
+    
+    # Explicitly delete QML engine before app cleanup to prevent scene graph crashes
+    # This ensures QML items are destroyed while the OpenGL context is still valid
+    logger.debug("Deleting QML engine")
+    del engine
+    gc.collect()  # Force Python to release QML object references
+    
+    return result
 
 
 if __name__ == "__main__":

@@ -110,6 +110,7 @@ class ExportController(QObject):
     exportFinished = Signal(bool, str, str)  # success, path, error
     exportProgress = Signal(int)
     exportingChanged = Signal()
+    dataChanged = Signal()  # Emitted when mesh/point cloud is set
     
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -153,15 +154,43 @@ class ExportController(QObject):
         """Path of the last successful export."""
         return self._last_export_path or ""
     
-    @Property(bool, notify=exportFinished)
+    @Property(bool, notify=dataChanged)
     def hasMesh(self) -> bool:
         """Whether a mesh is available for export."""
         return self._mesh is not None
     
-    @Property(bool, notify=exportFinished)
+    @Property(bool, notify=dataChanged)
     def hasPointCloud(self) -> bool:
         """Whether a point cloud is available for export."""
         return self._point_cloud is not None
+    
+    @Property(int, notify=dataChanged)
+    def meshVertexCount(self) -> int:
+        """Number of vertices in the current mesh."""
+        if self._mesh is not None:
+            return len(self._mesh.vertices)
+        return 0
+    
+    @Property(int, notify=dataChanged)
+    def meshTriangleCount(self) -> int:
+        """Number of triangles in the current mesh."""
+        if self._mesh is not None:
+            return len(self._mesh.triangles)
+        return 0
+    
+    @Property(bool, notify=dataChanged)
+    def meshHasColors(self) -> bool:
+        """Whether the mesh has vertex colors."""
+        if self._mesh is not None:
+            return self._mesh.has_vertex_colors()
+        return False
+    
+    @Property(int, notify=dataChanged)
+    def pointCloudCount(self) -> int:
+        """Number of points in the current point cloud."""
+        if self._point_cloud is not None:
+            return len(self._point_cloud.points)
+        return 0
     
     # -------------------------------------------------------------------------
     # Data setters (called from other controllers)
@@ -171,11 +200,13 @@ class ExportController(QObject):
         """Set mesh for export."""
         self._mesh = mesh
         logger.debug(f"Mesh set for export: {mesh is not None}")
+        self.dataChanged.emit()
     
     def setPointCloud(self, pcd: Optional[o3d.geometry.PointCloud]) -> None:
         """Set point cloud for export."""
         self._point_cloud = pcd
         logger.debug(f"Point cloud set for export: {pcd is not None}")
+        self.dataChanged.emit()
     
     # -------------------------------------------------------------------------
     # Slots (callable from QML)
@@ -325,6 +356,129 @@ class ExportController(QObject):
             self._is_exporting = False
             self.exportingChanged.emit()
             self.exportFinished.emit(False, "", "Export cancelled")
+    
+    # -------------------------------------------------------------------------
+    # Mesh Processing Tools
+    # -------------------------------------------------------------------------
+    
+    @Slot(result=bool)
+    def cleanMesh(self) -> bool:
+        """
+        Clean the mesh by removing degenerate triangles and duplicates.
+        
+        Returns:
+            True if successful
+        """
+        if self._mesh is None:
+            return False
+        
+        try:
+            # Remove degenerate triangles
+            self._mesh.remove_degenerate_triangles()
+            # Remove duplicated triangles
+            self._mesh.remove_duplicated_triangles()
+            # Remove duplicated vertices
+            self._mesh.remove_duplicated_vertices()
+            # Remove non-manifold edges
+            self._mesh.remove_non_manifold_edges()
+            
+            logger.info(f"Mesh cleaned: {len(self._mesh.vertices)} vertices, {len(self._mesh.triangles)} triangles")
+            self.dataChanged.emit()
+            return True
+        except Exception as e:
+            logger.error(f"Failed to clean mesh: {e}")
+            return False
+    
+    @Slot(int, result=bool)
+    def smoothMesh(self, iterations: int = 1) -> bool:
+        """
+        Apply Laplacian smoothing to the mesh.
+        
+        Args:
+            iterations: Number of smoothing iterations
+            
+        Returns:
+            True if successful
+        """
+        if self._mesh is None:
+            return False
+        
+        try:
+            self._mesh = self._mesh.filter_smooth_laplacian(
+                number_of_iterations=iterations,
+                lambda_filter=0.5,
+            )
+            self._mesh.compute_vertex_normals()
+            
+            logger.info(f"Mesh smoothed ({iterations} iterations)")
+            self.dataChanged.emit()
+            return True
+        except Exception as e:
+            logger.error(f"Failed to smooth mesh: {e}")
+            return False
+    
+    @Slot(int, result=bool)
+    def simplifyMesh(self, target_triangles: int) -> bool:
+        """
+        Simplify mesh by reducing triangle count.
+        
+        Args:
+            target_triangles: Target number of triangles
+            
+        Returns:
+            True if successful
+        """
+        if self._mesh is None:
+            return False
+        
+        try:
+            original_count = len(self._mesh.triangles)
+            self._mesh = self._mesh.simplify_quadric_decimation(
+                target_number_of_triangles=target_triangles
+            )
+            self._mesh.compute_vertex_normals()
+            
+            new_count = len(self._mesh.triangles)
+            logger.info(f"Mesh simplified: {original_count} -> {new_count} triangles")
+            self.dataChanged.emit()
+            return True
+        except Exception as e:
+            logger.error(f"Failed to simplify mesh: {e}")
+            return False
+    
+    @Slot(result=bool)
+    def fillHoles(self) -> bool:
+        """
+        Attempt to fill holes in the mesh.
+        
+        Returns:
+            True if successful
+        """
+        if self._mesh is None:
+            return False
+        
+        try:
+            # Open3D doesn't have direct hole filling, but we can try to make it watertight
+            # First, compute vertex normals for better processing
+            self._mesh.compute_vertex_normals()
+            
+            # Try to repair by removing non-manifold elements
+            self._mesh.remove_non_manifold_edges()
+            self._mesh.remove_degenerate_triangles()
+            
+            logger.info("Hole filling attempted (mesh repaired)")
+            self.dataChanged.emit()
+            return True
+        except Exception as e:
+            logger.error(f"Failed to fill holes: {e}")
+            return False
+    
+    @Slot(result=bool)
+    def isWatertight(self) -> bool:
+        """Check if the mesh is watertight (closed)."""
+        if self._mesh is None:
+            return False
+        return self._mesh.is_watertight()
     
     # -------------------------------------------------------------------------
     # Cleanup

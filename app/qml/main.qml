@@ -22,6 +22,11 @@ ApplicationWindow {
     title: "NeoScanner"
     color: NeoTheme.background0
     
+    FontLoader {
+        id: fontAwesome
+        source: "https://cdn.jsdelivr.net/npm/font-awesome@4.7.0/fonts/fontawesome-webfont.ttf"
+    }
+    
     // -------------------------------------------------------------------------
     // Application State
     // -------------------------------------------------------------------------
@@ -61,49 +66,7 @@ ApplicationWindow {
                 spacing: NeoTheme.spacing8
                 
                 // Logo / Brand
-                Item {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 60
-                    
-                    RowLayout {
-                        anchors.fill: parent
-                        spacing: NeoTheme.spacing12
-                        
-                        // Logo placeholder (gradient circle)
-                        Rectangle {
-                            width: 36
-                            height: 36
-                            radius: 8
-                            gradient: Gradient {
-                                orientation: Gradient.Horizontal
-                                GradientStop { position: 0.0; color: NeoTheme.accentCyan }
-                                GradientStop { position: 1.0; color: NeoTheme.accentViolet }
-                            }
-                            
-                            Text {
-                                anchors.centerIn: parent
-                                text: "N"
-                                font.pixelSize: 18
-                                font.weight: Font.Bold
-                                color: NeoTheme.background0
-                            }
-                        }
-                        
-                        Column {
-                            Text {
-                                text: "NeoScanner"
-                                font.pixelSize: NeoTheme.fontSizeSection
-                                font.weight: Font.SemiBold
-                                color: NeoTheme.textPrimary
-                            }
-                            Text {
-                                text: "by NeoGuild"
-                                font.pixelSize: NeoTheme.fontSizeMicro
-                                color: NeoTheme.textMuted
-                            }
-                        }
-                    }
-                }
+                NavHeader {}
                 
                 // Divider
                 Rectangle {

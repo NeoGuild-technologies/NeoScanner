@@ -1,2 +1,9 @@
 module components
+SecondaryButton 1.0 SecondaryButton.qml
+Card 1.0 Card.qml
+Page 1.0 Page.qml
+StatCard 1.0 StatCard.qml
+SearchInput 1.0 SearchInput.qml
+PrimaryButton 1.0 PrimaryButton.qml
+NavHeader 1.0 NavHeader.qml
 NeoNavItem 1.0 NeoNavItem.qml

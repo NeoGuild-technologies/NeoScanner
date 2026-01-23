@@ -614,16 +614,21 @@ class ScanSession:
                 self._stats.dropped_frames += 1
             self._tsdf_frame_counter += 1
         
-        # Integrate into TSDF volume
-        if (
-            self._tsdf_engine
-            and frame.has_pose
-            and frame.has_depth
-            and self._tsdf_frame_counter % self._config.tsdf_integrate_every_n_frames == 0
-        ):
-            result = self._tsdf_engine.integrate_frame(frame)
-            if not result.success and result.error_message:
-                logger.debug(f"TSDF integration skipped: {result.error_message}")
+        # Integrate into TSDF volume - integrate EVERY frame that has depth+pose
+        # (ignore tsdf_integrate_every_n_frames for now to ensure we get data)
+        if self._tsdf_engine:
+            if not frame.has_pose:
+                pass  # Silently skip - most frames without pose is normal
+            elif not frame.has_depth:
+                pass  # Silently skip - VIO frames don't have depth, only keyframes do
+            else:
+                # Frame has both pose and depth - integrate it!
+                logger.debug(f"TSDF integrating frame {frame.frame_index} with depth shape {frame.depth.shape}")
+                result = self._tsdf_engine.integrate_frame(frame)
+                if not result.success and result.error_message:
+                    logger.debug(f"TSDF integration failed: {result.error_message}")
+                else:
+                    logger.debug(f"TSDF integration success: {result.points_integrated} points")
         
         # Fire callback
         if self._frame_callback:
